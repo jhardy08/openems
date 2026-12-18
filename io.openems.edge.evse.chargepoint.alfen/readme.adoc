@@ -76,4 +76,55 @@ This component communicates via Modbus/TCP.
 - Supports 1-phase and 3-phase charging
 - Automatic phase detection based on current flow
 
+== Meter Alfen Smart Charging Network (SCN)
+
+Component `Meter.Alfen.Scn` reads the total consumption of an Alfen Smart Charging Network from the station-level SCN registers (Modbus Unit-ID `200`, registers 1400-1431). It is a read-only `ElectricityMeter` and does not control any charge point.
+
+The SCN registers provide the per-phase currents only. Voltages and active power are therefore calculated:
+
+- The phase voltages are taken from the meter configured in `voltageMeter_id`, typically the Alfen charge point of the same station (e.g. `evseChargePoint0`).
+- If no voltage meter is configured, or it is not available, or a phase voltage is unknown, `nominalVoltage` is used for that phase and the channel `VoltageSourceFallback` is set.
+- Active power per phase = voltage x current. As the SCN registers provide no power factor, this is actually the apparent power; for EV charging (cos φ ≈ 0.99) the difference is negligible. Values are always positive (consumption).
+- Energy values are not provided yet.
+
+[cols="1,1,1,1"]
+|===
+|Property |Type |Default |Description
+
+|id
+|String
+|meter0
+|Unique ID of this Component
+
+|type
+|MeterType
+|CONSUMPTION_METERED
+|What is measured by this Meter
+
+|modbus_id
+|String
+|modbus0
+|ID of Modbus bridge
+
+|modbusUnitId
+|Integer
+|200
+|The Unit-ID of the Alfen station (SCN registers)
+
+|phaseRotation
+|PhaseRotation
+|L1_L2_L3
+|Apply standard or rotated wiring
+
+|voltageMeter_id
+|String
+|
+|ID of the meter that provides the phase voltages
+
+|nominalVoltage
+|Integer
+|230
+|Phase voltage [V] used if no measured voltage is available
+|===
+
 https://github.com/OpenEMS/openems/tree/develop/io.openems.edge.evse.chargepoint.alfen[Source Code icon:github[]]

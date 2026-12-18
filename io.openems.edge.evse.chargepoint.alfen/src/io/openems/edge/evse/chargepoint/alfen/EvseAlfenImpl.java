@@ -1,13 +1,13 @@
 package io.openems.edge.evse.chargepoint.alfen;
 
-import static io.openems.edge.bridge.modbus.api.ElementToChannelConverter.chain;
-import static io.openems.edge.bridge.modbus.api.ElementToChannelConverters.SCALE_FACTOR_3;
 import static io.openems.edge.common.channel.ChannelUtils.setValue;
 import static io.openems.edge.common.event.EdgeEventConstants.TOPIC_CYCLE_BEFORE_PROCESS_IMAGE;
 import static io.openems.edge.common.type.Phase.SingleOrThreePhase.SINGLE_PHASE;
 import static io.openems.edge.common.type.Phase.SingleOrThreePhase.THREE_PHASE;
 import static io.openems.edge.evcs.api.Evcs.evaluatePhaseCountFromCurrent;
 import static io.openems.edge.evse.api.common.ApplySetPoint.MIN_CURRENT;
+import static io.openems.edge.evse.chargepoint.alfen.AlfenConverters.IGNORE_NAN;
+import static io.openems.edge.evse.chargepoint.alfen.AlfenConverters.IGNORE_NAN_AND_SCALE_FACTOR_3;
 import static org.osgi.service.component.annotations.ConfigurationPolicy.REQUIRE;
 import static org.osgi.service.component.annotations.ReferenceCardinality.MANDATORY;
 import static org.osgi.service.component.annotations.ReferenceCardinality.OPTIONAL;
@@ -76,25 +76,6 @@ public class EvseAlfenImpl extends AbstractOpenemsModbusComponent implements Evs
 		ElectricityMeter, OpenemsComponent, TimedataProvider, EventHandler, ModbusComponent {
 
 	public static final int MAX_CURRENT = 32_000;
-
-	/**
-	 * Chargers with a Reallin power meter (produced after 2021) report NaN for
-	 * unavailable registers (see Alfen "Modbus for ACE" Appendix E). Without this
-	 * converter the NaN would silently end up as '0' in the Channel.
-	 */
-	private static final ElementToChannelConverter IGNORE_NAN = new ElementToChannelConverter(//
-			value -> switch (value) {
-			case Float f -> f.isNaN() ? null : f;
-			case Double d -> d.isNaN() ? null : d;
-			case null, default -> value;
-			}, //
-			value -> value);
-
-	/**
-	 * Ignores NaN like {@link #IGNORE_NAN}, then converts [A] to [mA], [V] to [mV]
-	 * or [Hz] to [mHz].
-	 */
-	private static final ElementToChannelConverter IGNORE_NAN_AND_SCALE_FACTOR_3 = chain(IGNORE_NAN, SCALE_FACTOR_3);
 
 	/** Parses the raw String of register 1201 to a {@link Mode3State}. */
 	private static final ElementToChannelConverter TO_MODE_3_STATE = new ElementToChannelConverter(
