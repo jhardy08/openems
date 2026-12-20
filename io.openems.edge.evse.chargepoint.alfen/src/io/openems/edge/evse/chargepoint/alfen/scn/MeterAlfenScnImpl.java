@@ -15,6 +15,8 @@ import static io.openems.edge.meter.api.ElectricityMeter.ChannelId.VOLTAGE_L2;
 import static io.openems.edge.meter.api.ElectricityMeter.ChannelId.VOLTAGE_L3;
 import static org.osgi.service.component.annotations.ConfigurationPolicy.REQUIRE;
 import static org.osgi.service.component.annotations.ReferenceCardinality.MANDATORY;
+import static org.osgi.service.component.annotations.ReferenceCardinality.OPTIONAL;
+import static org.osgi.service.component.annotations.ReferencePolicy.DYNAMIC;
 import static org.osgi.service.component.annotations.ReferencePolicy.STATIC;
 import static org.osgi.service.component.annotations.ReferencePolicyOption.GREEDY;
 
@@ -49,6 +51,9 @@ import io.openems.edge.common.component.OpenemsComponent;
 import io.openems.edge.common.taskmanager.Priority;
 import io.openems.edge.meter.api.ElectricityMeter;
 import io.openems.edge.meter.api.PhaseRotation;
+import io.openems.edge.timedata.api.Timedata;
+import io.openems.edge.timedata.api.TimedataProvider;
+import io.openems.edge.timedata.api.utils.CalculateEnergyFromPower;
 
 @Designate(ocd = Config.class, factory = true)
 @Component(//
@@ -61,7 +66,7 @@ import io.openems.edge.meter.api.PhaseRotation;
 })
 @GenerateTargetsFromReferences("Modbus")
 public class MeterAlfenScnImpl extends AbstractOpenemsModbusComponent
-		implements MeterAlfenScn, ElectricityMeter, OpenemsComponent, ModbusComponent, EventHandler {
+		implements MeterAlfenScn, ElectricityMeter, OpenemsComponent, ModbusComponent, TimedataProvider, EventHandler {
 
 	/** The Channels of one phase; all of them refer to the (rotated) grid phase. */
 	private record Phase(ElectricityMeter.ChannelId voltage, ElectricityMeter.ChannelId current,
@@ -76,6 +81,9 @@ public class MeterAlfenScnImpl extends AbstractOpenemsModbusComponent
 	@Reference
 	private ComponentManager componentManager;
 
+	@Reference(policy = DYNAMIC, policyOption = GREEDY, cardinality = OPTIONAL)
+	private volatile Timedata timedata;
+
 	@Override
 	@Reference(policy = STATIC, policyOption = GREEDY, cardinality = MANDATORY, //
 			target = "(&(id=${config.modbus_id})(enabled=true))")
@@ -84,6 +92,8 @@ public class MeterAlfenScnImpl extends AbstractOpenemsModbusComponent
 	}
 
 	private Config config;
+	private CalculateEnergyFromPower calculateProductionEnergy;
+	private CalculateEnergyFromPower calculateConsumptionEnergy;
 
 	public MeterAlfenScnImpl() {
 		super(//
@@ -100,6 +110,10 @@ public class MeterAlfenScnImpl extends AbstractOpenemsModbusComponent
 	@Activate
 	private void activate(ComponentContext context, Config config) {
 		this.config = config;
+		this.calculateProductionEnergy = new CalculateEnergyFromPower(this,
+				ElectricityMeter.ChannelId.ACTIVE_PRODUCTION_ENERGY, this.componentManager.getClock());
+		this.calculateConsumptionEnergy = new CalculateEnergyFromPower(this,
+				ElectricityMeter.ChannelId.ACTIVE_CONSUMPTION_ENERGY, this.componentManager.getClock());
 		super.activate(context, config.id(), config.alias(), config.enabled(), config.modbusUnitId());
 	}
 
@@ -145,7 +159,10 @@ public class MeterAlfenScnImpl extends AbstractOpenemsModbusComponent
 			return;
 		}
 		switch (event.getTopic()) {
-		case TOPIC_CYCLE_BEFORE_PROCESS_IMAGE -> this.calculateVoltagesAndPower();
+		case TOPIC_CYCLE_BEFORE_PROCESS_IMAGE -> {
+			this.calculateVoltagesAndPower();
+			this.calculateEnergy();
+		}
 		}
 	}
 
@@ -173,6 +190,24 @@ public class MeterAlfenScnImpl extends AbstractOpenemsModbusComponent
 			setValue(this, phase.activePower(), calculateActivePower(voltage, currentChannel.getNextValue().get()));
 		}
 		setValue(this, MeterAlfenScn.ChannelId.VOLTAGE_SOURCE_FALLBACK, isFallback);
+	}
+
+	/**
+	 * The SCN registers provide no energy. Calculates the energy from the active
+	 * power calculated in this cycle.
+	 */
+	private void calculateEnergy() {
+		final var activePower = this.getActivePowerChannel().getNextValue().get();
+		if (activePower == null) {
+			this.calculateProductionEnergy.update(null);
+			this.calculateConsumptionEnergy.update(null);
+		} else if (activePower >= 0) {
+			this.calculateProductionEnergy.update(activePower);
+			this.calculateConsumptionEnergy.update(0);
+		} else {
+			this.calculateProductionEnergy.update(0);
+			this.calculateConsumptionEnergy.update(-activePower);
+		}
 	}
 
 	/**
@@ -215,6 +250,11 @@ public class MeterAlfenScnImpl extends AbstractOpenemsModbusComponent
 	@Override
 	public PhaseRotation getPhaseRotation() {
 		return this.config.phaseRotation();
+	}
+
+	@Override
+	public Timedata getTimedata() {
+		return this.timedata;
 	}
 
 	@Override

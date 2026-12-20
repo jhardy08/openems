@@ -85,7 +85,7 @@ The SCN registers provide the per-phase currents only. Voltages and active power
 - The phase voltages are taken from the meter configured in `voltageMeter_id`, typically the Alfen charge point of the same station (e.g. `evseChargePoint0`).
 - If no voltage meter is configured, or it is not available, or a phase voltage is unknown, `nominalVoltage` is used for that phase and the channel `VoltageSourceFallback` is set.
 - Active power per phase = voltage x current. As the SCN registers provide no power factor, this is actually the apparent power; for EV charging (cos φ ≈ 0.99) the difference is negligible. Values are always positive (consumption).
-- Energy values are not provided yet.
+- The SCN registers provide no energy. `ActiveProductionEnergy` (and `ActiveConsumptionEnergy`, which stays 0) is integrated from the calculated active power. It continues from the last value stored by Timedata after a restart; periods when the Edge is not running or the currents are unknown are not counted.
 
 [cols="1,1,1,1"]
 |===
